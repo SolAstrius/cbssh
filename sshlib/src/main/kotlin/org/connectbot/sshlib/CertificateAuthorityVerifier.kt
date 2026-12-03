@@ -98,3 +98,15 @@ internal fun matchHostPattern(pattern: String, hostname: String): Boolean {
 
 internal fun matchesHostPatterns(patterns: List<String>, hostname: String): Boolean = patterns.none { it.startsWith("!") && matchHostPattern(it.drop(1), hostname) } &&
     patterns.any { !it.startsWith("!") && matchHostPattern(it, hostname) }
+
+/** OpenSSH `known_hosts` host patterns, such as `*.example.com,!old.example.com,[host.example.com]:2222`. */
+object KnownHostsPatterns {
+    /**
+     * Whether comma-separated [patterns] select [hostname] reached on [port], as OpenSSH matches a
+     * `known_hosts` line: a non-default port is matched as `[hostname]:port`, and a matching `!` pattern
+     * excludes the host. Hashed hostnames never match.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun matches(patterns: String, hostname: String, port: Int = 22): Boolean = matchesHostPatterns(patterns.split(','), if (port == 22) hostname else "[$hostname]:$port")
+}

@@ -22,19 +22,23 @@ import kotlinx.coroutines.withTimeout
 import org.connectbot.sshlib.AuthHandler
 import org.connectbot.sshlib.AuthPublicKey
 import org.connectbot.sshlib.AuthResult
+import org.connectbot.sshlib.CertificateAuthorityVerifier
 import org.connectbot.sshlib.ConnectResult
 import org.connectbot.sshlib.HostKeyVerifier
 import org.connectbot.sshlib.KeyboardInteractiveCallback
+import org.connectbot.sshlib.KnownHostsVerifier
 import org.connectbot.sshlib.PublicKey
 import org.connectbot.sshlib.SshCertificate
 import org.connectbot.sshlib.SshClient
 import org.connectbot.sshlib.SshClientConfig
 import org.connectbot.sshlib.SshCryptoPolicy
 import org.connectbot.sshlib.SshSigning
+import org.connectbot.sshlib.crypto.MlKemProviderFactory
 import org.connectbot.sshlib.crypto.MldsaAlgorithm
 import org.connectbot.sshlib.crypto.withMldsaTestProvider
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -43,6 +47,7 @@ import java.io.File
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Path
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -74,7 +79,12 @@ class LocalOpenSshMldsaCertificateTest {
         keygen("-t", "ed25519", "-N", "", "-C", "", "-f", "id_ed25519")
         keygen("-t", "ed25519", "-N", "", "-C", "", "-f", "host_ed25519")
         keygen("-t", "mldsa44-ed25519", "-N", "", "-C", "", "-f", "host_mldsa")
+        keygen("-t", "mldsa44-ed25519", "-N", "", "-C", "", "-f", "id_mldsa")
+        keygen("-t", "mldsa44-ed25519", "-N", "", "-C", "", "-f", "host_ca")
+        // OpenSSH 10.6 names this host certificate type ssh-mldsa44-ed25519-cert.
+        keygen("-s", "host_ca", "-h", "-I", "server", "-n", "127.0.0.1,localhost", "-V", "-5m:+1h", "host_mldsa.pub")
         File(dir, "principals").writeText("admin\n")
+        File(dir, "authorized_keys").writeText("")
         port = ServerSocket(0).use { it.localPort }
         File(dir, "sshd_config").writeText(
             """
@@ -82,10 +92,11 @@ class LocalOpenSshMldsaCertificateTest {
             Port $port
             HostKey ${dir.absolutePath}/host_ed25519
             HostKey ${dir.absolutePath}/host_mldsa
+            HostCertificate ${dir.absolutePath}/host_mldsa-cert.pub
             PidFile ${dir.absolutePath}/sshd.pid
             TrustedUserCAKeys ${dir.absolutePath}/ca.pub
             AuthorizedPrincipalsFile ${dir.absolutePath}/principals
-            AuthorizedKeysFile none
+            AuthorizedKeysFile ${dir.absolutePath}/authorized_keys
             PubkeyAuthentication yes
             PasswordAuthentication no
             KbdInteractiveAuthentication no
@@ -123,11 +134,27 @@ class LocalOpenSshMldsaCertificateTest {
         assertEquals(0, process.waitFor(), output)
     }
 
-    private fun certify(principal: String): SshCertificate {
-        File(dir, "id_ed25519-cert.pub").delete()
-        keygen("-s", "ca", "-I", "device", "-n", principal, "-V", "-5m:+1h", "id_ed25519.pub")
-        return SshCertificate.decode(File(dir, "id_ed25519-cert.pub").readText())
+    private fun certify(principal: String, key: String = "id_ed25519"): SshCertificate {
+        File(dir, "$key-cert.pub").delete()
+        keygen("-s", "ca", "-I", "device", "-n", principal, "-V", "-5m:+1h", "$key.pub")
+        return SshCertificate.decode(File(dir, "$key-cert.pub").readText())
     }
+
+    private fun authority(name: String): PublicKey = File(dir, "$name.pub").readText().trim().split(' ').let {
+        PublicKey(it[0], Base64.getDecoder().decode(it[1]))
+    }
+
+    /** Prefer the ML-DSA host certificate; certificate algorithms are added on top of the policy. */
+    private fun certificateClient(verifier: HostKeyVerifier) = SshClient(
+        SshClientConfig {
+            host = "127.0.0.1"
+            port = this@LocalOpenSshMldsaCertificateTest.port
+            cryptoPolicy(SshCryptoPolicy.resolve())
+            hostKeyAlgorithms = "ssh-mldsa44-ed25519"
+            hostKeyVerifier = verifier
+            enableCertificateHostKeys()
+        },
+    )
 
     private fun client(hostKeyAlgorithm: String, seen: MutableList<String>) = SshClient(
         SshClientConfig {
@@ -146,13 +173,14 @@ class LocalOpenSshMldsaCertificateTest {
     )
 
     /** The external-signer path ConnectBot uses: offer the certificate and sign with the plain key. */
-    private suspend fun SshClient.authenticateWithCertificate(certificate: SshCertificate): Pair<AuthResult, List<String>> {
-        val privateKey = File(dir, "id_ed25519").readText()
+    private suspend fun SshClient.authenticateWithCertificate(certificate: SshCertificate, key: String = "id_ed25519"): Pair<AuthResult, List<String>> {
+        val privateKey = File(dir, key).readText()
         val signed = mutableListOf<String>()
         val result = authenticate(
             user,
             object : AuthHandler {
                 override suspend fun onPublicKeysNeeded(): List<AuthPublicKey> = listOf(certificate.toAuthPublicKey())
+
                 override suspend fun onSignatureRequest(key: AuthPublicKey, dataToSign: ByteArray): ByteArray {
                     signed.add(key.algorithmName)
                     return SshSigning.sign(key.algorithmName, privateKey, null, dataToSign)
@@ -226,7 +254,7 @@ class LocalOpenSshMldsaCertificateTest {
     }
 
     @Test
-    fun `ML-DSA host key and ML-DSA-signed user certificate interoperate with a provider`() = withMldsaTestProvider {
+    fun `ML-DSA host key and ML-DSA-signed user certificate interoperate with a provider`(): Unit = withMldsaTestProvider {
         runBlocking {
             val certificate = certify("admin")
             val seen = mutableListOf<String>()
@@ -241,6 +269,122 @@ class LocalOpenSshMldsaCertificateTest {
                 client.disconnect()
             }
             assertTrue(seen.all { it == "ssh-mldsa44-ed25519" })
+        }
+    }
+
+    @Test
+    fun `ML-DSA user key with a certificate from an ML-DSA authority logs in`(): Unit = withMldsaTestProvider {
+        runBlocking {
+            val certificate = certify("admin", key = "id_mldsa")
+            assertEquals("ssh-mldsa44-ed25519-cert", certificate.algorithmName)
+            assertEquals("ssh-mldsa44-ed25519", certificate.publicKey.type)
+            val client = client("ssh-ed25519", mutableListOf())
+            try {
+                assertIs<ConnectResult.Success>(client.connect())
+                val (result, signed) = client.authenticateWithCertificate(certificate, key = "id_mldsa")
+                assertIs<AuthResult.Success>(result)
+                assertEquals(listOf("ssh-mldsa44-ed25519-cert"), signed)
+                assertEquals(user, client.exec("id -un"))
+            } finally {
+                client.disconnect()
+            }
+            val overload = client("ssh-ed25519", mutableListOf())
+            try {
+                assertIs<ConnectResult.Success>(overload.connect())
+                assertIs<AuthResult.Success>(overload.authenticatePublicKey(user, File(dir, "id_mldsa").readBytes(), certificate, null))
+            } finally {
+                overload.disconnect()
+            }
+        }
+    }
+
+    @Test
+    fun `plain ML-DSA key in authorized_keys logs in`(): Unit = withMldsaTestProvider {
+        runBlocking {
+            File(dir, "authorized_keys").writeText(File(dir, "id_mldsa.pub").readText())
+            val client = client("ssh-ed25519", mutableListOf())
+            try {
+                assertIs<ConnectResult.Success>(client.connect())
+                assertIs<AuthResult.Success>(client.authenticatePublicKey(user, File(dir, "id_mldsa").readText(), null))
+                assertEquals(user, client.exec("id -un"))
+            } finally {
+                client.disconnect()
+            }
+        }
+    }
+
+    @Test
+    fun `ML-DSA host certificate from a trusted ML-DSA authority is accepted for its principal`(): Unit = withMldsaTestProvider {
+        runBlocking {
+            val hostCa = authority("host_ca")
+            val client = certificateClient(CertificateAuthorityVerifier("127.0.0.1", listOf(hostCa)))
+            try {
+                assertIs<ConnectResult.Success>(client.connect())
+                assertEquals(MLDSA_CERT, client.connectionInfo?.serverHostKeyAlgorithm)
+            } finally {
+                client.disconnect()
+            }
+
+            val knownHosts = File(dir, "known_hosts").apply { writeText("@cert-authority 127.0.0.*,localhost ${File(dir, "host_ca.pub").readText().trim()}\n") }
+            val viaKnownHosts = SshClient(
+                SshClientConfig {
+                    host = "127.0.0.1"
+                    port = this@LocalOpenSshMldsaCertificateTest.port
+                    cryptoPolicy(SshCryptoPolicy.resolve())
+                    hostKeyVerifier = KnownHostsVerifier(knownHosts, "127.0.0.1", this@LocalOpenSshMldsaCertificateTest.port)
+                    enableCertificateHostKeys()
+                },
+            )
+            try {
+                // A non-default port is matched as [host]:port, so the plain pattern does not apply.
+                assertFalse(viaKnownHosts.connect() is ConnectResult.Success)
+            } finally {
+                viaKnownHosts.disconnect()
+            }
+            knownHosts.writeText("@cert-authority [127.0.0.*]:$port ${File(dir, "host_ca.pub").readText().trim()}\n")
+            val withPort = SshClient(
+                SshClientConfig {
+                    host = "127.0.0.1"
+                    port = this@LocalOpenSshMldsaCertificateTest.port
+                    cryptoPolicy(SshCryptoPolicy.resolve())
+                    hostKeyVerifier = KnownHostsVerifier(knownHosts, "127.0.0.1", this@LocalOpenSshMldsaCertificateTest.port)
+                    enableCertificateHostKeys()
+                },
+            )
+            try {
+                assertIs<ConnectResult.Success>(withPort.connect())
+                assertEquals(MLDSA_CERT, withPort.connectionInfo?.serverHostKeyAlgorithm)
+            } finally {
+                withPort.disconnect()
+            }
+        }
+    }
+
+    @Test
+    fun `ML-DSA host certificate is rejected for another name or an untrusted authority`(): Unit = withMldsaTestProvider {
+        runBlocking {
+            for (verifier in listOf(
+                CertificateAuthorityVerifier("wrong.example.test", listOf(authority("host_ca"))),
+                CertificateAuthorityVerifier("127.0.0.1", listOf(authority("ca"))),
+            )) {
+                val client = certificateClient(verifier)
+                try {
+                    assertIs<ConnectResult.HostKeyRejected>(client.connect())
+                } finally {
+                    client.disconnect()
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val MLDSA_CERT = "ssh-mldsa44-ed25519-cert"
+
+        // The ML-KEM backend is chosen once per process; choose it before a test provider is installed.
+        @JvmStatic
+        @BeforeAll
+        fun selectKeyExchangeProvider() {
+            MlKemProviderFactory.provider
         }
     }
 }

@@ -1,7 +1,8 @@
 # OpenSSH Certificate Authentication
 
 OpenSSH v01 user and host certificates are supported for Ed25519, RSA, and
-ECDSA (P-256/P-384/P-521). SK-Ed25519 and SK-ECDSA user certificates work through
+ECDSA (P-256/P-384/P-521), as are OpenSSH 10.6 ML-DSA certificates, which use the
+type name `ssh-mldsa44-ed25519-cert` and need a JCA provider with ML-DSA. SK-Ed25519 and SK-ECDSA user certificates work through
 `AuthHandler` with an application-provided signer. Certificates are issued outside
 this library, for example using `ssh-keygen -s`.
 

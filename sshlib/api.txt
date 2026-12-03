@@ -348,6 +348,12 @@ package org.connectbot.sshlib {
     property public String text;
   }
 
+  public final class KnownHostsPatterns {
+    method public static boolean matches(java.lang.String patterns, java.lang.String hostname);
+    method public static boolean matches(java.lang.String patterns, java.lang.String hostname, optional int port);
+    field public static final org.connectbot.sshlib.KnownHostsPatterns INSTANCE;
+  }
+
   public final class KnownHostsVerifier implements org.connectbot.sshlib.HostKeyVerifier {
     ctor public KnownHostsVerifier(File file, java.lang.String hostname, optional int port);
     ctor public KnownHostsVerifier(File file, String hostname, int port, org.connectbot.sshlib.SshKeyRevocationList revocations);

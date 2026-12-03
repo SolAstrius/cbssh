@@ -74,6 +74,10 @@ with tempfile.TemporaryDirectory() as directory:
     # Clients present ML-DSA-signed user certificates without verifying the authority.
     sign('user-ed25519-ca-mldsa44-ed25519', leaves['ed25519'], 'user', 120, 'mldsa44-ed25519')
     sign('host-ed25519-ca-mldsa44-ed25519', leaves['ed25519'], 'host', 201, 'mldsa44-ed25519')
+    # OpenSSH names ML-DSA certificates ssh-mldsa44-ed25519-cert, without the v01 suffix.
+    mldsa = RESOURCES / 'keys/mldsa44_ed25519_unencrypted.pub'
+    sign('user-mldsa44-ed25519', mldsa, 'user', 121, 'mldsa44-ed25519')
+    sign('host-mldsa44-ed25519', mldsa, 'host', 202, 'mldsa44-ed25519')
     sign('host-expired', leaves['ed25519'], 'host', 300, validity='20000101Z:20010101Z')
     sign('host-critical', leaves['ed25519'], 'host', 301, options=('-O', 'critical:unsupported@example.test=restriction'))
     sign('user-high-serial', leaves['ed25519'], 'user', 2**63 + 17)

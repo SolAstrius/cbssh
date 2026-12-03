@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- Added support for OpenSSH 10.6 ML-DSA certificates
+  (`ssh-mldsa44-ed25519-cert`) as user and host certificates.
+- Added `KnownHostsPatterns.matches` to match `known_hosts` host patterns,
+  including `[host]:port` forms and negation, as OpenSSH does.
+
 ### Fixed
 
 - Fixed `SshCertificate.decode` rejecting OpenSSH 10.6 certificates issued by

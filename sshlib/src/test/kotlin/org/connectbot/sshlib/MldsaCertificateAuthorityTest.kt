@@ -68,4 +68,46 @@ class MldsaCertificateAuthorityTest {
             assertFalse(verifyHostCertificate(PublicKey(certificate.algorithmName, tampered), "localhost", listOf(authority)))
         }
     }
+
+    @Test
+    fun `ML-DSA certificates use OpenSSH's unsuffixed type name`() {
+        val user = certificateFixture("user-mldsa44-ed25519")
+        assertEquals("ssh-mldsa44-ed25519-cert", user.algorithmName)
+        assertEquals(SshCertificate.Type.USER, user.type)
+        // The fixture certifies the authority's own key, so the certified key equals the CA key.
+        assertEquals(PublicKey("ssh-mldsa44-ed25519", authority.encoded), user.publicKey)
+        assertEquals(authority, user.signatureKey)
+        assertEquals(user.encoded.toList(), SshCertificate.decode(user.encoded).encoded.toList())
+        assertEquals("ssh-mldsa44-ed25519-cert", user.toAuthPublicKey().algorithmName)
+        val host = certificateFixture("host-mldsa44-ed25519")
+        assertEquals(SshCertificate.Type.HOST, host.type)
+        assertEquals(listOf("localhost", "*.example.test"), host.principals)
+    }
+
+    @Test
+    fun `ML-DSA host certificate verifies with a provider and fails closed without one`() {
+        val certificate = certificateFixture("host-mldsa44-ed25519")
+        val key = PublicKey(certificate.algorithmName, certificate.encoded)
+        assertFalse(verifyHostCertificate(key, "localhost", listOf(authority)))
+        withMldsaTestProvider {
+            assertTrue(verifyHostCertificate(key, "localhost", listOf(authority)))
+            assertTrue(verifyHostCertificate(key, "db.example.test", listOf(authority)))
+            assertFalse(verifyHostCertificate(key, "example.test", listOf(authority)))
+            assertFalse(verifyHostCertificate(key, "localhost", listOf(certificateAuthority())))
+            assertTrue(SshCryptoPolicy.resolve().acceptsKey(certificateFixture("user-mldsa44-ed25519").encoded, AlgorithmCategory.PUBKEY))
+        }
+    }
+
+    @Test
+    fun `known_hosts patterns match like OpenSSH`() {
+        assertTrue(KnownHostsPatterns.matches("*.srv.astr.to", "arcturus.srv.astr.to"))
+        assertFalse(KnownHostsPatterns.matches("*.srv.astr.to", "arcturus.srv.astr.to", 2222))
+        assertTrue(KnownHostsPatterns.matches("[*.srv.astr.to]:2222", "arcturus.srv.astr.to", 2222))
+        assertTrue(KnownHostsPatterns.matches("10.0.0.*", "10.0.0.7"))
+        assertFalse(KnownHostsPatterns.matches("10.0.0.*", "10.0.1.7"))
+        assertTrue(KnownHostsPatterns.matches("[daninc.ru]:8022", "daninc.ru", 8022))
+        assertFalse(KnownHostsPatterns.matches("[daninc.ru]:8022", "daninc.ru"))
+        assertFalse(KnownHostsPatterns.matches("*.example.test,!old.example.test", "old.example.test"))
+        assertTrue(KnownHostsPatterns.matches("*.example.test,!old.example.test", "NEW.example.test"))
+    }
 }

@@ -9,6 +9,7 @@ meta:
     - ecdsa_public_key_blob
     - sk_ed25519_public_key_blob
     - sk_ecdsa_p256_public_key_blob
+    - ssh_mldsa_public_key_blob
 doc-ref: https://www.openssh.org/specs.html
 seq:
   - id: algorithm_name
@@ -26,6 +27,7 @@ seq:
         '"ecdsa-sha2-nistp521-cert-v01@openssh.com"': ecdsa_public_key_blob
         '"sk-ssh-ed25519-cert-v01@openssh.com"': sk_ed25519_public_key_blob
         '"sk-ecdsa-sha2-nistp256-cert-v01@openssh.com"': sk_ecdsa_p256_public_key_blob
+        '"ssh-mldsa44-ed25519-cert"': ssh_mldsa_public_key_blob(1344)
   - id: serial
     type: u8
   - id: certificate_type

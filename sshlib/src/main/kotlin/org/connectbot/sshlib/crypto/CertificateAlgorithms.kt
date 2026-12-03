@@ -19,6 +19,9 @@ package org.connectbot.sshlib.crypto
 
 internal const val CERTIFICATE_SUFFIX = "-cert-v01@openssh.com"
 
+/** OpenSSH 10.6 names its ML-DSA certificate type without the v01 suffix. */
+internal const val MLDSA44_ED25519_CERTIFICATE = "ssh-mldsa44-ed25519-cert"
+
 internal val certificateKeyTypes = mapOf(
     "ssh-ed25519$CERTIFICATE_SUFFIX" to "ssh-ed25519",
     "ssh-rsa$CERTIFICATE_SUFFIX" to "ssh-rsa",
@@ -27,7 +30,11 @@ internal val certificateKeyTypes = mapOf(
     "ecdsa-sha2-nistp521$CERTIFICATE_SUFFIX" to "ecdsa-sha2-nistp521",
     "sk-ssh-ed25519$CERTIFICATE_SUFFIX" to "sk-ssh-ed25519@openssh.com",
     "sk-ecdsa-sha2-nistp256$CERTIFICATE_SUFFIX" to "sk-ecdsa-sha2-nistp256@openssh.com",
+    MLDSA44_ED25519_CERTIFICATE to "ssh-mldsa44-ed25519",
 )
+
+/** Whether [name] is a certificate key type or certificate signature algorithm. */
+internal fun isCertificateAlgorithm(name: String): Boolean = name.endsWith(CERTIFICATE_SUFFIX) || name == MLDSA44_ED25519_CERTIFICATE
 
 internal fun certificateSignatureAlgorithm(name: String): String = when (name) {
     "rsa-sha2-256$CERTIFICATE_SUFFIX" -> "rsa-sha2-256"
@@ -43,6 +50,8 @@ internal fun certificateAlgorithm(name: String): String? = when (name) {
     "sk-ssh-ed25519@openssh.com" -> "sk-ssh-ed25519$CERTIFICATE_SUFFIX"
 
     "sk-ecdsa-sha2-nistp256@openssh.com" -> "sk-ecdsa-sha2-nistp256$CERTIFICATE_SUFFIX"
+
+    "ssh-mldsa44-ed25519" -> MLDSA44_ED25519_CERTIFICATE
 
     else -> null
 }
