@@ -82,7 +82,8 @@ class SshCryptoPolicy private constructor(
             val signature = SshSignature(ByteBufferKaitaiStream(cert.signature)).apply { _read() }
             val authorityAlgorithm = signature.algorithmName()
             val allowed = algorithms.getValue(category).map(::certificateSignatureAlgorithm)
-            authorityAlgorithm in allowed && acceptsKey(cert.publicKey.encoded, category) && acceptsKey(cert.signatureKey.encoded, category)
+            val authorityAccepted = authorityAlgorithm in allowed || (category == AlgorithmCategory.PUBKEY && isUnverifiedHybridAuthority(authorityAlgorithm))
+            authorityAccepted && acceptsKey(cert.publicKey.encoded, category) && acceptsKey(cert.signatureKey.encoded, category)
         } else {
             val key = SshPublicKey(ByteBufferKaitaiStream(blob)).apply { _read() }
             val rsa = key.keyBlob() as? SshRsaPublicKeyBlob
@@ -90,6 +91,16 @@ class SshCryptoPolicy private constructor(
         }
     } catch (_: Exception) {
         false
+    }
+
+    /**
+     * A client presents its user certificate without verifying it; the server checks the CA signature.
+     * Hybrid ML-DSA authorities are default algorithms whenever a provider exists, so their absence from
+     * this device's policy only reflects the missing local provider and must not hide the certificate.
+     */
+    private fun isUnverifiedHybridAuthority(name: String): Boolean {
+        val mldsa = MldsaAlgorithm.fromSshName(name) ?: return false
+        return mldsa.isComposite && preset != CryptoPolicyPreset.FIPS && !mldsa.isAvailable()
     }
 
     companion object {

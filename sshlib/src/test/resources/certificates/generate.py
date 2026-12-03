@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Regenerate public certificate/KRL fixtures using existing test keys and ssh-keygen.
 
-Run from any directory. This creates no production credentials. Private test keys
+Run from any directory with OpenSSH 10.6 or later, which adds ML-DSA authorities.
+This creates no production credentials. Private test keys
 are copied into a temporary directory because ssh-keygen requires mode 0600.
 """
 import base64
@@ -26,7 +27,7 @@ def ssh_string(value):
 with tempfile.TemporaryDirectory() as directory:
     tmp = Path(directory)
     authorities = {}
-    for kind, source in [('ed25519', 'ed25519'), ('rsa', 'rsa'), ('ecdsa', 'ecdsa256')]:
+    for kind, source in [('ed25519', 'ed25519'), ('rsa', 'rsa'), ('ecdsa', 'ecdsa256'), ('mldsa44-ed25519', 'mldsa44_ed25519')]:
         key = tmp / ('ca-' + kind)
         shutil.copyfile(RESOURCES / 'keys' / (source + '_unencrypted'), key)
         key.chmod(0o600)
@@ -70,6 +71,9 @@ with tempfile.TemporaryDirectory() as directory:
             sign('host-' + kind, leaf, 'host', 201 + index)
     for ca in ['rsa', 'ecdsa']:
         sign('host-ed25519-ca-' + ca, leaves['ed25519'], 'host', 201, ca)
+    # Clients present ML-DSA-signed user certificates without verifying the authority.
+    sign('user-ed25519-ca-mldsa44-ed25519', leaves['ed25519'], 'user', 120, 'mldsa44-ed25519')
+    sign('host-ed25519-ca-mldsa44-ed25519', leaves['ed25519'], 'host', 201, 'mldsa44-ed25519')
     sign('host-expired', leaves['ed25519'], 'host', 300, validity='20000101Z:20010101Z')
     sign('host-critical', leaves['ed25519'], 'host', 301, options=('-O', 'critical:unsupported@example.test=restriction'))
     sign('user-high-serial', leaves['ed25519'], 'user', 2**63 + 17)

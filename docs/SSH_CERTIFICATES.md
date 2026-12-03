@@ -24,7 +24,9 @@ The blocking client provides the same overloads. Java callers supply the nullabl
 passphrase argument explicitly for certificate authentication. The client checks
 that the private key matches the certified public key. The server enforces user-certificate
 validity, authorized principals, and restrictions; principals may represent roles
-rather than the login username.
+rather than the login username. The issuing CA may use any of these key types or an
+OpenSSH 10.6 ML-DSA key such as `ssh-mldsa44-ed25519`. The client never verifies the
+CA signature of its own certificate, so an ML-DSA CA needs no local ML-DSA provider.
 
 For external signing, return `certificate.toAuthPublicKey()` from
 `AuthHandler.onPublicKeysNeeded()`. The signature callback receives the selected
@@ -72,7 +74,8 @@ val verifier = CertificateAuthorityVerifier(
 
 Both built-in verifiers check the CA signature, host certificate type, validity,
 hostname principal, critical options, and configured revocations. CA signatures
-must use Ed25519, ECDSA, or RSA/SHA-2. `KnownHostsVerifier` supports `@revoked`,
+must use Ed25519, ECDSA, RSA/SHA-2, or ML-DSA; ML-DSA CA signatures verify only when an
+installed provider supports the algorithm and fail closed otherwise. `KnownHostsVerifier` supports `@revoked`,
 negated host patterns, and `[hostname]:port` entries. Unknown host critical options
 are rejected; unknown noncritical extensions are ignored. Certificate-authenticated
 connections do not learn raw host keys through the host-key update extension.

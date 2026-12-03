@@ -18,6 +18,7 @@
 package org.connectbot.sshlib
 
 import io.kaitai.struct.ByteBufferKaitaiStream
+import org.connectbot.sshlib.crypto.MldsaAlgorithm
 import org.connectbot.sshlib.crypto.SignatureVerifier
 import org.connectbot.sshlib.protocol.AsciiString
 
@@ -53,9 +54,13 @@ internal fun verifyHostCertificate(
     false
 }
 
+// ML-DSA authorities verify only where an installed provider supports them; otherwise verification fails closed.
+private val authoritySignatureAlgorithms = setOf("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "rsa-sha2-256", "rsa-sha2-512") +
+    MldsaAlgorithm.entries.map { it.sshName }
+
 internal fun validCertificateSignature(certificate: SshCertificate): Boolean {
     val algorithm = AsciiString(ByteBufferKaitaiStream(certificate.signature)).apply { _read() }.value()
-    if (algorithm !in setOf("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "rsa-sha2-256", "rsa-sha2-512")) return false
+    if (algorithm !in authoritySignatureAlgorithms) return false
     return SignatureVerifier.verifyWithKeyType(certificate.signatureKey.encoded, certificate.signature, certificate.signedBytes)
 }
 

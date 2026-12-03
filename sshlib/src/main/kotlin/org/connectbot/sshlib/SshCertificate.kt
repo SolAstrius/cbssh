@@ -19,6 +19,7 @@ package org.connectbot.sshlib
 
 import io.kaitai.struct.ByteBufferKaitaiStream
 import org.connectbot.sshlib.crypto.Base64Compat
+import org.connectbot.sshlib.crypto.MldsaAlgorithm
 import org.connectbot.sshlib.crypto.certificateKeyTypes
 import org.connectbot.sshlib.crypto.encodeSshString
 import org.connectbot.sshlib.protocol.AsciiString
@@ -26,6 +27,8 @@ import org.connectbot.sshlib.protocol.EcdsaPublicKeyBlob
 import org.connectbot.sshlib.protocol.SkEcdsaP256PublicKeyBlob
 import org.connectbot.sshlib.protocol.SkEd25519PublicKeyBlob
 import org.connectbot.sshlib.protocol.SshEd25519PublicKeyBlob
+import org.connectbot.sshlib.protocol.SshMldsaP384PublicKeyBlob
+import org.connectbot.sshlib.protocol.SshMldsaPublicKeyBlob
 import org.connectbot.sshlib.protocol.SshPublicKey
 import org.connectbot.sshlib.protocol.SshRsaPublicKeyBlob
 import org.connectbot.sshlib.protocol.toByteArray
@@ -105,12 +108,16 @@ class SshCertificate private constructor(
             validateCertifiedKey(raw, baseType)
             val caStream = ByteBufferKaitaiStream(wire.signatureKey().data())
             val ca = SshPublicKey(caStream).apply { _read() }
-            if (!caStream.isEof || ca.algorithmName() !in setOf("ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521")) {
+            if (!caStream.isEof || ca.algorithmName() !in authorityKeyTypes) {
                 throw SshException("Unsupported certificate authority key")
             }
             validateCertifiedKey(wire.signatureKey().data(), ca.algorithmName())
             SshCertificate(bytes, wire, PublicKey(baseType, raw), PublicKey(ca.algorithmName(), wire.signatureKey().data().copyOf()))
         }
+
+        // ML-DSA authorities are structural only here: decoding never verifies the CA signature.
+        private val authorityKeyTypes = setOf("ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521") +
+            MldsaAlgorithm.entries.map { it.sshName }
 
         private fun validateOptions(options: WireCertificate.Options) {
             var previous: String? = null
@@ -144,6 +151,10 @@ class SshCertificate private constructor(
                 }
 
                 is SkEcdsaP256PublicKeyBlob -> blob.curveName().contentEquals("nistp256".toByteArray(Charsets.US_ASCII)) && blob.publicKey().data().size == 65 && blob.publicKey().data().firstOrNull() == 4.toByte()
+
+                is SshMldsaPublicKeyBlob -> MldsaAlgorithm.fromSshName(type)?.publicKeySize == blob.key().size
+
+                is SshMldsaP384PublicKeyBlob -> type == MldsaAlgorithm.MLDSA87_P384.sshName
 
                 is SshRsaPublicKeyBlob -> listOf(blob.e().body(), blob.n().body()).all {
                     it.isNotEmpty() && it[0] >= 0 && it.any { b -> b != 0.toByte() } &&

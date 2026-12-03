@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Fixed `SshCertificate.decode` rejecting OpenSSH 10.6 certificates issued by
+  an ML-DSA certificate authority such as `ssh-mldsa44-ed25519`. User
+  certificates from a hybrid ML-DSA authority are presented even when no local
+  provider supports the authority, since the server verifies them. Host
+  certificates from ML-DSA authorities verify where a provider supports them.
+
 ## [0.6.11][0.6.11]
 
 Changes for library users since `0.6.10`.
